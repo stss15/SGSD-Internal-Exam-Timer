@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Exam Ops Board</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-title">Exam Ops Board</div>
+        <div class="brand-sub">Admin center and room displays</div>
+      </div>
+      <nav class="view-switch" aria-label="View switch">
+        <button class="chip active" data-view="admin" type="button">Admin Center</button>
+        <button class="chip" data-view="display" type="button">Display</button>
+      </nav>
+      <div class="top-actions">
+        <div class="data-actions">
+          <button class="ghost-btn" id="exportData" type="button">Export JSON</button>
+          <label class="ghost-btn import-btn" for="importData">
+            Import JSON
+            <input id="importData" type="file" accept="application/json" />
+          </label>
+        </div>
+        <div class="clock" aria-live="polite">
+          <span class="clock-label">Local time</span>
+          <span class="clock-time" id="currentTime">--:--</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="view active" id="adminView">
+        <div class="admin-shell">
+          <aside class="panel sessions-panel">
+            <div class="panel-header">
+              <h2>Exam Sessions</h2>
+              <button class="icon-btn" id="openSessionModal" type="button">+</button>
+            </div>
+            <div class="panel-body" id="sessionList"></div>
+            <div class="panel-footer">
+              <div class="panel-subtitle">Archived</div>
+              <div id="archivedSessions"></div>
+            </div>
+          </aside>
+
+          <section class="admin-main">
+            <div class="admin-nav">
+              <button class="tab-btn active" data-admin-tab="calendar" type="button">Calendar</button>
+              <button class="tab-btn" data-admin-tab="rooms" type="button">Rooms</button>
+              <button class="tab-btn" data-admin-tab="library" type="button">Exam Library</button>
+            </div>
+
+            <div class="admin-tab active" id="calendarTab">
+              <div class="calendar-header">
+                <div class="date-controls">
+                  <button class="ghost-btn" data-action="prev-day" type="button">Prev</button>
+                  <input id="selectedDate" type="date" />
+                  <button class="ghost-btn" data-action="next-day" type="button">Next</button>
+                </div>
+                <div class="view-toggles" aria-label="Calendar view">
+                  <button class="chip active" data-viewmode="session" type="button">Session View</button>
+                  <button class="chip" data-viewmode="week" type="button">Week View</button>
+                  <button class="chip" data-viewmode="day" type="button">Day View</button>
+                </div>
+                <button class="primary-btn" id="openExamModal" type="button">Add exam</button>
+              </div>
+              <div class="calendar-view" id="calendarView"></div>
+            </div>
+
+            <div class="admin-tab" id="roomsTab">
+              <div class="section-header">
+                <div>
+                  <h2>Rooms</h2>
+                  <p>Create rooms for displays and assign exams to them.</p>
+                </div>
+                <div class="inline-form">
+                  <input id="newRoomName" type="text" placeholder="Room name" />
+                  <button class="primary-btn" id="addRoom" type="button">Add room</button>
+                </div>
+              </div>
+              <div class="quick-rooms" id="quickRooms"></div>
+              <div class="room-list" id="roomList"></div>
+            </div>
+
+            <div class="admin-tab" id="libraryTab">
+              <div class="section-header">
+                <div>
+                  <h2>Exam Library</h2>
+                  <p>Reuse previous exams as templates when scheduling.</p>
+                </div>
+                <div class="inline-form">
+                  <input id="librarySearch" type="text" placeholder="Search templates" />
+                  <button class="ghost-btn" id="clearLibrary" type="button">Clear library</button>
+                </div>
+              </div>
+              <div class="library-list" id="libraryList"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="displayView">
+        <div class="display-shell">
+          <div class="display-header">
+            <div>
+              <div class="display-title" id="displayTitle">Room display</div>
+              <div class="display-meta">
+                <label>
+                  <span>Date</span>
+                  <input id="displayDate" type="date" />
+                </label>
+                <label>
+                  <span>Room</span>
+                  <select id="displayRoomSelect"></select>
+                </label>
+              </div>
+            </div>
+            <div class="display-actions">
+              <div class="session-toggles">
+                <button class="chip active" data-display-session="1" type="button">Session 1</button>
+                <button class="chip" data-display-session="2" type="button">Session 2</button>
+                <button class="chip" data-display-session="3" type="button">Session 3</button>
+              </div>
+              <button class="primary-btn" id="startAll" type="button">Start all</button>
+            </div>
+          </div>
+
+          <div class="room-strip" id="displayRoomStrip"></div>
+          <div class="grid" id="displayGrid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal" id="sessionModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="true"></div>
+    <div class="modal-card" role="document">
+      <div class="modal-header">
+        <h2>Create exam session</h2>
+        <button class="icon-btn" type="button" data-close="true">x</button>
+      </div>
+      <form id="sessionForm">
+        <label class="field">
+          <span>Session name</span>
+          <input id="sessionName" type="text" required placeholder="e.g. Summer Exams" />
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>Start date</span>
+            <input id="sessionStart" type="date" required />
+          </label>
+          <label class="field">
+            <span>End date</span>
+            <input id="sessionEnd" type="date" required />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="ghost-btn" type="button" data-close="true">Cancel</button>
+          <button class="primary-btn" type="submit">Save session</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="examModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="true"></div>
+    <div class="modal-card" role="document">
+      <div class="modal-header">
+        <div>
+          <h2 id="examModalTitle">Add exam</h2>
+          <div class="modal-subtitle" id="examContext">Session | Date</div>
+        </div>
+        <button class="icon-btn" type="button" data-close="true">x</button>
+      </div>
+      <form id="examForm">
+        <input id="examId" type="hidden" />
+        <label class="field">
+          <span>Session</span>
+          <select id="examSession" required></select>
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>Date</span>
+            <input id="examDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>Session slot</span>
+            <select id="examSlot" required>
+              <option value="1">Session 1</option>
+              <option value="2">Session 2</option>
+              <option value="3">Session 3</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Use previous exam</span>
+          <input id="templateSearch" type="text" list="templateList" placeholder="Search templates" />
+          <datalist id="templateList"></datalist>
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Exam name</span>
+            <input id="examName" type="text" required />
+          </label>
+          <label class="field">
+            <span>Year group</span>
+            <select id="examYear" required>
+              <option value="">Select year</option>
+              <option value="7">Year 7</option>
+              <option value="8">Year 8</option>
+              <option value="9">Year 9</option>
+              <option value="10">Year 10</option>
+              <option value="11">Year 11</option>
+              <option value="12">Year 12</option>
+              <option value="13">Year 13</option>
+            </select>
+          </label>
+          <label class="field" id="levelField">
+            <span>Level (Y12/Y13)</span>
+            <select id="examLevel">
+              <option value="">Select level</option>
+              <option value="SL">SL</option>
+              <option value="HL">HL</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Room</span>
+            <input id="examRoom" type="text" list="roomOptions" required placeholder="Room or hall" />
+            <datalist id="roomOptions"></datalist>
+          </label>
+          <label class="field">
+            <span>Start time</span>
+            <input id="examStart" type="time" required />
+          </label>
+          <label class="field">
+            <span>End time</span>
+            <input id="examEnd" type="time" required />
+          </label>
+          <label class="field checkbox" id="readingField">
+            <input id="examReading" type="checkbox" />
+            <span>Include 5-minute reading time</span>
+          </label>
+        </div>
+        <label class="field checkbox">
+          <input id="saveTemplate" type="checkbox" />
+          <span>Save this exam as a reusable template</span>
+        </label>
+        <div class="modal-actions">
+          <button class="ghost-btn" type="button" data-close="true">Cancel</button>
+          <button class="primary-btn" type="submit">Save exam</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
