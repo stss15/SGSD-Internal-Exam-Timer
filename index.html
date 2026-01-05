@@ -6,18 +6,22 @@
   <title>Exam Ops Board</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;700&family=Libre+Baskerville:wght@400;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app">
     <header class="top-bar">
       <div class="brand">
-        <div class="brand-title">Exam Ops Board</div>
-        <div class="brand-sub">Admin center and room displays</div>
+        <img class="brand-logo" src="School%20Logo.png" alt="School logo" />
+        <div>
+          <div class="brand-title">Exam Ops Board</div>
+          <div class="brand-sub">Scheduling, rooms, and live displays</div>
+        </div>
       </div>
       <nav class="view-switch" aria-label="View switch">
         <button class="chip active" data-view="admin" type="button">Admin Center</button>
+        <button class="chip" data-view="calendar" type="button">Calendar View</button>
         <button class="chip" data-view="display" type="button">Display</button>
       </nav>
       <div class="top-actions">
@@ -52,7 +56,7 @@
 
           <section class="admin-main">
             <div class="admin-nav">
-              <button class="tab-btn active" data-admin-tab="calendar" type="button">Calendar</button>
+              <button class="tab-btn active" data-admin-tab="calendar" type="button">Session Admin</button>
               <button class="tab-btn" data-admin-tab="rooms" type="button">Rooms</button>
               <button class="tab-btn" data-admin-tab="library" type="button">Exam Library</button>
             </div>
@@ -103,6 +107,30 @@
               <div class="library-list" id="libraryList"></div>
             </div>
           </section>
+        </div>
+      </section>
+
+      <section class="view" id="calendarViewOnly">
+        <div class="viewer-shell">
+          <div class="calendar-header">
+            <div class="viewer-controls">
+              <label class="field-inline">
+                <span>Session</span>
+                <select id="viewerSessionSelect"></select>
+              </label>
+              <div class="date-controls">
+                <button class="ghost-btn" data-action="viewer-prev" type="button">Prev</button>
+                <input id="viewerDate" type="date" />
+                <button class="ghost-btn" data-action="viewer-next" type="button">Next</button>
+              </div>
+            </div>
+            <div class="view-toggles" aria-label="Calendar view">
+              <button class="chip active" data-viewmode-viewer="session" type="button">Session View</button>
+              <button class="chip" data-viewmode-viewer="week" type="button">Week View</button>
+              <button class="chip" data-viewmode-viewer="day" type="button">Day View</button>
+            </div>
+          </div>
+          <div class="calendar-view" id="viewerCalendar"></div>
         </div>
       </section>
 

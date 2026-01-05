@@ -4,19 +4,20 @@ const REMINDER_FIVE_MS = 5 * 60 * 1000;
 const REMINDER_THIRTY_MS = 30 * 60 * 1000;
 
 const COLOR_PALETTE = [
-  { bg: "#FDE2C8", ink: "#3A2B1D", accent: "#C2410C" },
-  { bg: "#D1FAE5", ink: "#064E3B", accent: "#047857" },
-  { bg: "#E0F2FE", ink: "#0C4A6E", accent: "#0284C7" },
-  { bg: "#FEE2E2", ink: "#7F1D1D", accent: "#B91C1C" },
-  { bg: "#FEF9C3", ink: "#713F12", accent: "#CA8A04" },
-  { bg: "#DCFCE7", ink: "#14532D", accent: "#16A34A" },
-  { bg: "#FFE4E6", ink: "#881337", accent: "#BE123C" },
-  { bg: "#FFEDD5", ink: "#7C2D12", accent: "#EA580C" }
+  { bg: "#DCCAAB", ink: "#0E1F4A", accent: "#B89253" },
+  { bg: "#D0B88C", ink: "#0E1F4A", accent: "#0E1F4A" },
+  { bg: "#C5A56E", ink: "#0E1F4A", accent: "#0E1F4A" },
+  { bg: "#E2E6E5", ink: "#0E1F4A", accent: "#B89253" },
+  { bg: "#9599AC", ink: "#0E1F4A", accent: "#B89253" },
+  { bg: "#B89253", ink: "#0E1F4A", accent: "#0E1F4A" },
+  { bg: "#0E1F4A", ink: "#FFFFFF", accent: "#B89253" },
+  { bg: "#000134", ink: "#FFFFFF", accent: "#B89253" }
 ];
 
 const ui = {
   viewButtons: document.querySelectorAll("[data-view]"),
   adminView: document.getElementById("adminView"),
+  calendarViewOnly: document.getElementById("calendarViewOnly"),
   displayView: document.getElementById("displayView"),
   adminTabs: document.querySelectorAll("[data-admin-tab]"),
   adminTabPanels: {
@@ -65,6 +66,11 @@ const ui = {
   quickRooms: document.getElementById("quickRooms"),
   newRoomName: document.getElementById("newRoomName"),
   addRoom: document.getElementById("addRoom"),
+  viewerSessionSelect: document.getElementById("viewerSessionSelect"),
+  viewerDate: document.getElementById("viewerDate"),
+  viewerCalendar: document.getElementById("viewerCalendar"),
+  viewerViewButtons: document.querySelectorAll("[data-viewmode-viewer]"),
+  displayTitle: document.getElementById("displayTitle"),
   displayDate: document.getElementById("displayDate"),
   displayRoomSelect: document.getElementById("displayRoomSelect"),
   displayRoomStrip: document.getElementById("displayRoomStrip"),
@@ -108,6 +114,9 @@ function defaultState() {
       calendarView: "session",
       selectedSessionId: null,
       selectedDate: today,
+      viewerSessionId: null,
+      viewerDate: today,
+      viewerView: "session",
       displayDate: today,
       displayRoomId: null,
       displaySessionSlot: "1"
@@ -184,15 +193,70 @@ function getWeekStart(date) {
   return addDays(date, diff);
 }
 
-function getDatesInRange(startDate, endDate) {
-  const dates = [];
+function isWeekendDate(input) {
+  const date = input instanceof Date ? input : parseDate(input);
+  const day = date.getDay();
+  return day === 0 || day === 6;
+}
+
+function adjustToWeekday(dateString, direction = 1) {
+  let date = parseDate(dateString);
+  while (isWeekendDate(date)) {
+    date = addDays(date, direction);
+  }
+  return formatDate(date);
+}
+
+function getFirstWeekdayInRange(startDate, endDate) {
   let current = parseDate(startDate);
   const end = parseDate(endDate);
   while (current <= end) {
-    dates.push(formatDate(current));
+    if (!isWeekendDate(current)) {
+      return formatDate(current);
+    }
+    current = addDays(current, 1);
+  }
+  return startDate;
+}
+
+function clampDateToSession(session, dateString) {
+  if (dateString < session.startDate) return session.startDate;
+  if (dateString > session.endDate) return session.endDate;
+  return dateString;
+}
+
+function normalizeDateForSession(session, dateString) {
+  const clamped = clampDateToSession(session, dateString);
+  let adjusted = adjustToWeekday(clamped, 1);
+  if (!isDateWithinRange(adjusted, session.startDate, session.endDate)) {
+    adjusted = adjustToWeekday(clamped, -1);
+  }
+  if (!isDateWithinRange(adjusted, session.startDate, session.endDate)) {
+    adjusted = getFirstWeekdayInRange(session.startDate, session.endDate);
+  }
+  return adjusted;
+}
+
+function getDatesInRange(startDate, endDate, options = {}) {
+  const dates = [];
+  let current = parseDate(startDate);
+  const end = parseDate(endDate);
+  const excludeWeekends = options.excludeWeekends || false;
+
+  while (current <= end) {
+    const dateString = formatDate(current);
+    if (!excludeWeekends || !isWeekendDate(current)) {
+      dates.push(dateString);
+    }
     current = addDays(current, 1);
   }
   return dates;
+}
+
+function getWeekdaysForWeek(dateString) {
+  const date = parseDate(dateString);
+  const start = getWeekStart(date);
+  return Array.from({ length: 5 }, (_, index) => formatDate(addDays(start, index)));
 }
 
 function formatDateLabel(dateString) {
@@ -209,6 +273,19 @@ function formatClock(date) {
   const minutes = String(date.getMinutes()).padStart(2, "0");
   const seconds = String(date.getSeconds()).padStart(2, "0");
   return `${hours}:${minutes}:${seconds}`;
+}
+
+function getAdjacentWeekday(dateString, session, direction) {
+  let date = addDays(parseDate(dateString), direction);
+  while (isWeekendDate(date)) {
+    date = addDays(date, direction);
+  }
+  const candidate = formatDate(date);
+  if (!session) return candidate;
+  if (!isDateWithinRange(candidate, session.startDate, session.endDate)) {
+    return null;
+  }
+  return candidate;
 }
 
 function timeToMinutes(timeStr) {
@@ -246,16 +323,6 @@ function ensureRoom(name) {
     state.rooms.push(room);
   }
   return room;
-}
-
-function ensureRoomFromExam(exam) {
-  const room = state.rooms.find((item) => item.id === exam.roomId);
-  if (!room) {
-    const created = ensureRoom(exam.roomName || "");
-    if (created) {
-      exam.roomId = created.id;
-    }
-  }
 }
 
 function assignColor() {
@@ -321,8 +388,15 @@ function setActiveView(view) {
     button.classList.toggle("active", button.dataset.view === view);
   });
   ui.adminView.classList.toggle("active", view === "admin");
+  ui.calendarViewOnly.classList.toggle("active", view === "calendar");
   ui.displayView.classList.toggle("active", view === "display");
   saveState();
+  if (view === "admin") {
+    renderAdminCalendarView();
+  }
+  if (view === "calendar") {
+    renderViewerCalendarView();
+  }
   renderDisplayView();
 }
 
@@ -343,19 +417,50 @@ function setCalendarView(view) {
     button.classList.toggle("active", button.dataset.viewmode === view);
   });
   saveState();
-  renderCalendarView();
+  renderAdminCalendarView();
+}
+
+function setViewerView(view) {
+  state.ui.viewerView = view;
+  ui.viewerViewButtons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.viewmodeViewer === view);
+  });
+  saveState();
+  renderViewerCalendarView();
 }
 
 function setSelectedDate(dateString) {
   const session = getSelectedSession();
-  if (session && !isDateWithinRange(dateString, session.startDate, session.endDate)) {
-    state.ui.selectedDate = session.startDate;
+  if (session) {
+    state.ui.selectedDate = normalizeDateForSession(session, dateString);
   } else {
     state.ui.selectedDate = dateString;
   }
   ui.selectedDate.value = state.ui.selectedDate;
   saveState();
-  renderCalendarView();
+  renderAdminCalendarView();
+}
+
+function setViewerDate(dateString) {
+  const session = getViewerSession();
+  if (session) {
+    state.ui.viewerDate = normalizeDateForSession(session, dateString);
+  } else {
+    state.ui.viewerDate = dateString;
+  }
+  ui.viewerDate.value = state.ui.viewerDate;
+  saveState();
+  renderViewerCalendarView();
+}
+
+function setViewerSession(sessionId) {
+  state.ui.viewerSessionId = sessionId;
+  const session = getViewerSession();
+  if (session) {
+    state.ui.viewerDate = normalizeDateForSession(session, state.ui.viewerDate);
+  }
+  saveState();
+  renderViewerCalendarView();
 }
 
 function setDisplayDate(dateString) {
@@ -410,6 +515,10 @@ function getSelectedSession() {
   return state.sessions.find((session) => session.id === state.ui.selectedSessionId) || null;
 }
 
+function getViewerSession() {
+  return state.sessions.find((session) => session.id === state.ui.viewerSessionId) || null;
+}
+
 function ensureSessionSelection() {
   if (state.sessions.length === 0) {
     state.ui.selectedSessionId = null;
@@ -417,6 +526,24 @@ function ensureSessionSelection() {
   }
   if (!state.sessions.some((session) => session.id === state.ui.selectedSessionId)) {
     state.ui.selectedSessionId = state.sessions[0].id;
+  }
+  const session = getSelectedSession();
+  if (session) {
+    state.ui.selectedDate = normalizeDateForSession(session, state.ui.selectedDate);
+  }
+}
+
+function ensureViewerSessionSelection() {
+  if (state.sessions.length === 0) {
+    state.ui.viewerSessionId = null;
+    return;
+  }
+  if (!state.sessions.some((session) => session.id === state.ui.viewerSessionId)) {
+    state.ui.viewerSessionId = state.sessions[0].id;
+  }
+  const session = getViewerSession();
+  if (session) {
+    state.ui.viewerDate = normalizeDateForSession(session, state.ui.viewerDate);
   }
 }
 
@@ -447,10 +574,7 @@ function renderSessions() {
         return;
       }
       state.ui.selectedSessionId = session.id;
-      const withinRange = isDateWithinRange(state.ui.selectedDate, session.startDate, session.endDate);
-      if (!withinRange) {
-        state.ui.selectedDate = session.startDate;
-      }
+      state.ui.selectedDate = normalizeDateForSession(session, state.ui.selectedDate);
       saveState();
       renderAll();
     });
@@ -479,7 +603,7 @@ function isDateWithinRange(dateString, startDate, endDate) {
   return dateString >= startDate && dateString <= endDate;
 }
 
-function renderCalendarView() {
+function renderAdminCalendarView() {
   const session = getSelectedSession();
   ui.calendarView.innerHTML = "";
   ui.openExamModal.disabled = !session;
@@ -492,20 +616,79 @@ function renderCalendarView() {
 
   ui.selectedDate.min = session.startDate;
   ui.selectedDate.max = session.endDate;
+  ui.selectedDate.value = state.ui.selectedDate;
 
-  if (state.ui.calendarView === "session") {
-    renderSessionOverview(session);
-  } else if (state.ui.calendarView === "week") {
-    renderWeekView(session);
+  renderCalendarContent({
+    session,
+    date: state.ui.selectedDate,
+    view: state.ui.calendarView,
+    readOnly: false,
+    target: ui.calendarView
+  });
+}
+
+function renderViewerCalendarView() {
+  ui.viewerCalendar.innerHTML = "";
+  ui.viewerSessionSelect.innerHTML = "";
+
+  if (state.sessions.length === 0) {
+    ui.viewerSessionSelect.innerHTML = "<option value=\"\">No sessions</option>";
+    ui.viewerCalendar.innerHTML = "<p>No exam sessions have been created yet.</p>";
+    return;
+  }
+
+  state.sessions.forEach((session) => {
+    const option = document.createElement("option");
+    option.value = session.id;
+    option.textContent = session.name;
+    ui.viewerSessionSelect.appendChild(option);
+  });
+
+  if (!state.ui.viewerSessionId) {
+    state.ui.viewerSessionId = state.sessions[0].id;
+  }
+
+  ui.viewerSessionSelect.value = state.ui.viewerSessionId;
+
+  const session = getViewerSession();
+  if (!session) {
+    ui.viewerCalendar.innerHTML = "<p>Select a session to view the calendar.</p>";
+    return;
+  }
+
+  state.ui.viewerDate = normalizeDateForSession(session, state.ui.viewerDate);
+  ui.viewerDate.min = session.startDate;
+  ui.viewerDate.max = session.endDate;
+  ui.viewerDate.value = state.ui.viewerDate;
+
+  renderCalendarContent({
+    session,
+    date: state.ui.viewerDate,
+    view: state.ui.viewerView,
+    readOnly: true,
+    target: ui.viewerCalendar
+  });
+}
+
+function renderCalendarContent({ session, date, view, readOnly, target }) {
+  if (view === "session") {
+    renderSessionOverview(session, target, { readOnly });
+  } else if (view === "week") {
+    renderWeekView(session, date, target, { readOnly });
   } else {
-    renderDayView(session);
+    renderDayView(session, date, target, { readOnly });
   }
 }
 
-function renderSessionOverview(session) {
-  const days = getDatesInRange(session.startDate, session.endDate);
+function renderSessionOverview(session, target, options = {}) {
+  const days = getDatesInRange(session.startDate, session.endDate, { excludeWeekends: true });
   const container = document.createElement("div");
   container.className = "session-overview";
+
+  if (days.length === 0) {
+    target.innerHTML = "<p>No weekdays in this session range.</p>";
+    return;
+  }
 
   days.forEach((dateString) => {
     const dayExams = state.exams.filter((exam) => exam.sessionId === session.id && exam.date === dateString);
@@ -520,32 +703,38 @@ function renderSessionOverview(session) {
     card.innerHTML = `
       <h4>${formatDateLabel(dateString)}</h4>
       <div class="session-counts">
-        ${renderSessionCountRow(dateString, "1", counts["1"]) }
-        ${renderSessionCountRow(dateString, "2", counts["2"]) }
-        ${renderSessionCountRow(dateString, "3", counts["3"]) }
+        ${renderSessionCountRow(dateString, "1", counts["1"], !options.readOnly)}
+        ${renderSessionCountRow(dateString, "2", counts["2"], !options.readOnly)}
+        ${renderSessionCountRow(dateString, "3", counts["3"], !options.readOnly)}
       </div>
       <button class="ghost-btn" data-action="select-day" data-date="${dateString}">Open day</button>
     `;
     container.appendChild(card);
   });
 
-  ui.calendarView.appendChild(container);
+  target.appendChild(container);
 }
 
-function renderSessionCountRow(dateString, slot, count) {
+function renderSessionCountRow(dateString, slot, count, canEdit) {
   return `
     <div class="session-chip">
       <span>Session ${slot}</span>
       <span>${count} exams</span>
-      <button data-action="add-exam" data-date="${dateString}" data-slot="${slot}">+</button>
+      ${canEdit ? `<button data-action="add-exam" data-date="${dateString}" data-slot="${slot}">+</button>` : ""}
     </div>
   `;
 }
 
-function renderWeekView(session) {
-  const selectedDate = parseDate(state.ui.selectedDate);
-  const weekStart = getWeekStart(selectedDate);
-  const days = Array.from({ length: 7 }, (_, index) => formatDate(addDays(weekStart, index)));
+function renderWeekView(session, date, target, options = {}) {
+  const days = getWeekdaysForWeek(date).filter((dateString) => (
+    isDateWithinRange(dateString, session.startDate, session.endDate)
+  ));
+
+  if (days.length === 0) {
+    target.innerHTML = "<p>No weekdays in this week for the selected session.</p>";
+    return;
+  }
+
   const container = document.createElement("div");
   container.className = "week-grid";
 
@@ -568,10 +757,10 @@ function renderWeekView(session) {
     container.appendChild(day);
   });
 
-  ui.calendarView.appendChild(container);
+  target.appendChild(container);
 }
 
-function renderDayView(session) {
+function renderDayView(session, date, target, options = {}) {
   const container = document.createElement("div");
   container.className = "day-grid";
 
@@ -579,16 +768,18 @@ function renderDayView(session) {
     const column = document.createElement("div");
     column.className = "session-column";
     const exams = state.exams
-      .filter((exam) => exam.sessionId === session.id && exam.date === state.ui.selectedDate && exam.sessionSlot === slot)
+      .filter((exam) => exam.sessionId === session.id && exam.date === date && exam.sessionSlot === slot)
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
     column.innerHTML = `
       <div class="session-column-header">
         <h4>Session ${slot}</h4>
-        <div class="exam-row-actions">
-          <button data-action="add-exam" data-date="${state.ui.selectedDate}" data-slot="${slot}">Add exam</button>
-          <button data-action="archive-slot" data-date="${state.ui.selectedDate}" data-slot="${slot}">Archive</button>
-        </div>
+        ${options.readOnly ? "" : `
+          <div class="exam-row-actions">
+            <button data-action="add-exam" data-date="${date}" data-slot="${slot}">Add exam</button>
+            <button data-action="archive-slot" data-date="${date}" data-slot="${slot}">Archive</button>
+          </div>
+        `}
       </div>
     `;
 
@@ -606,10 +797,12 @@ function renderDayView(session) {
           <strong>${exam.name}</strong>
           <span>Year ${exam.year}${exam.level ? ` ${exam.level}` : ""} | ${room ? room.name : "Room"}</span>
           <span>${exam.startTime} - ${exam.endTime}</span>
-          <div class="exam-row-actions">
-            <button data-action="edit-exam" data-id="${exam.id}">Edit</button>
-            <button data-action="remove-exam" data-id="${exam.id}">Remove</button>
-          </div>
+          ${options.readOnly ? "" : `
+            <div class="exam-row-actions">
+              <button data-action="edit-exam" data-id="${exam.id}">Edit</button>
+              <button data-action="remove-exam" data-id="${exam.id}">Remove</button>
+            </div>
+          `}
         `;
         column.appendChild(row);
       });
@@ -617,7 +810,7 @@ function renderDayView(session) {
     container.appendChild(column);
   });
 
-  ui.calendarView.appendChild(container);
+  target.appendChild(container);
 }
 
 function renderRooms() {
@@ -724,6 +917,9 @@ function renderDisplayRooms() {
   if (state.rooms.length === 0) {
     ui.displayRoomSelect.innerHTML = "<option value=\"\">No rooms</option>";
     ui.displayRoomStrip.innerHTML = "<span>No rooms yet.</span>";
+    if (ui.displayTitle) {
+      ui.displayTitle.textContent = "Room display";
+    }
     return;
   }
 
@@ -754,6 +950,11 @@ function renderDisplayRooms() {
   }
 
   ui.displayRoomSelect.value = state.ui.displayRoomId || "";
+
+  const selectedRoom = state.rooms.find((room) => room.id === state.ui.displayRoomId);
+  if (ui.displayTitle) {
+    ui.displayTitle.textContent = selectedRoom ? `Room display · ${selectedRoom.name}` : "Room display";
+  }
 }
 
 function renderDisplayGrid() {
@@ -1088,6 +1289,9 @@ function archiveSession(sessionId) {
   if (state.ui.selectedSessionId === sessionId) {
     state.ui.selectedSessionId = state.sessions[0]?.id || null;
   }
+  if (state.ui.viewerSessionId === sessionId) {
+    state.ui.viewerSessionId = state.sessions[0]?.id || null;
+  }
 
   saveState();
   renderAll();
@@ -1105,7 +1309,7 @@ function archiveSlot(dateString, slot) {
     !(exam.sessionId === sessionId && exam.date === dateString && exam.sessionSlot === slot)
   ));
   saveState();
-  renderCalendarView();
+  renderAdminCalendarView();
 }
 
 function exportData() {
@@ -1140,8 +1344,10 @@ function openExamModalWithContext({ sessionId, date, slot, exam }) {
   const session = state.sessions.find((item) => item.id === sessionId);
   if (!session) return;
 
+  const normalizedDate = normalizeDateForSession(session, date);
+
   ui.examModalTitle.textContent = exam ? "Edit exam" : "Add exam";
-  ui.examContext.textContent = `${session.name} | ${date}`;
+  ui.examContext.textContent = `${session.name} | ${normalizedDate}`;
 
   ui.examId.value = exam ? exam.id : "";
   ui.examSession.innerHTML = "";
@@ -1152,7 +1358,7 @@ function openExamModalWithContext({ sessionId, date, slot, exam }) {
     ui.examSession.appendChild(option);
   });
   ui.examSession.value = sessionId;
-  ui.examDate.value = date;
+  ui.examDate.value = normalizedDate;
   ui.examDate.min = session.startDate;
   ui.examDate.max = session.endDate;
   ui.examSlot.value = slot;
@@ -1185,6 +1391,11 @@ function handleExamSubmit(event) {
   const roomName = ui.examRoom.value.trim();
 
   if (!name || !sessionId || !date || !slot || !year || !roomName) {
+    return;
+  }
+
+  if (isWeekendDate(date)) {
+    alert("Exams cannot be scheduled on weekends.");
     return;
   }
 
@@ -1277,7 +1488,10 @@ function handleSessionSubmit(event) {
   const session = createSession({ name, startDate, endDate });
   state.sessions.push(session);
   state.ui.selectedSessionId = session.id;
-  state.ui.selectedDate = startDate;
+  state.ui.viewerSessionId = session.id;
+  const firstWeekday = getFirstWeekdayInRange(startDate, endDate);
+  state.ui.selectedDate = firstWeekday;
+  state.ui.viewerDate = firstWeekday;
   saveState();
   renderAll();
   closeModal(ui.sessionModal);
@@ -1303,6 +1517,7 @@ function removeExam(examId) {
 
 function renderAll() {
   ensureSessionSelection();
+  ensureViewerSessionSelection();
   renderSessions();
   renderArchivedSessions();
   renderRooms();
@@ -1310,8 +1525,10 @@ function renderAll() {
   renderTemplateDatalist();
   renderRoomOptions();
   ui.selectedDate.value = state.ui.selectedDate;
+  ui.viewerDate.value = state.ui.viewerDate;
   ui.displayDate.value = state.ui.displayDate;
-  renderCalendarView();
+  renderAdminCalendarView();
+  renderViewerCalendarView();
   renderDisplayView();
 }
 
@@ -1357,11 +1574,20 @@ function handleCalendarClick(event) {
   }
 }
 
+function handleViewerCalendarClick(event) {
+  const selectDay = event.target.closest("button[data-action='select-day']");
+  if (selectDay) {
+    const date = selectDay.dataset.date;
+    setViewerDate(date);
+    setViewerView("day");
+  }
+}
+
 function handleUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
-  if (view === "display") {
-    setActiveView("display");
+  if (view === "display" || view === "calendar") {
+    setActiveView(view);
   }
   const roomId = params.get("room");
   if (roomId) {
@@ -1434,8 +1660,14 @@ ui.calendarViewButtons.forEach((button) => {
   button.addEventListener("click", () => setCalendarView(button.dataset.viewmode));
 });
 
+ui.viewerViewButtons.forEach((button) => {
+  button.addEventListener("click", () => setViewerView(button.dataset.viewmodeViewer));
+});
+
 ui.selectedDate.addEventListener("change", (event) => setSelectedDate(event.target.value));
+ui.viewerDate.addEventListener("change", (event) => setViewerDate(event.target.value));
 ui.displayDate.addEventListener("change", (event) => setDisplayDate(event.target.value));
+ui.viewerSessionSelect.addEventListener("change", (event) => setViewerSession(event.target.value));
 
 ui.openSessionModal.addEventListener("click", openSessionModal);
 ui.sessionForm.addEventListener("submit", handleSessionSubmit);
@@ -1484,6 +1716,7 @@ ui.importData.addEventListener("change", (event) => {
 });
 
 ui.calendarView.addEventListener("click", handleCalendarClick);
+ui.viewerCalendar.addEventListener("click", handleViewerCalendarClick);
 
 document.querySelectorAll(".modal").forEach((modal) => {
   modal.addEventListener("click", (event) => {
@@ -1501,11 +1734,10 @@ window.addEventListener("keydown", (event) => {
 
 document.querySelectorAll("[data-action='prev-day']").forEach((button) => {
   button.addEventListener("click", () => {
-    const date = parseDate(state.ui.selectedDate);
     const session = getSelectedSession();
     if (!session) return;
-    const prev = formatDate(addDays(date, -1));
-    if (isDateWithinRange(prev, session.startDate, session.endDate)) {
+    const prev = getAdjacentWeekday(state.ui.selectedDate, session, -1);
+    if (prev) {
       setSelectedDate(prev);
     }
   });
@@ -1513,12 +1745,33 @@ document.querySelectorAll("[data-action='prev-day']").forEach((button) => {
 
 document.querySelectorAll("[data-action='next-day']").forEach((button) => {
   button.addEventListener("click", () => {
-    const date = parseDate(state.ui.selectedDate);
     const session = getSelectedSession();
     if (!session) return;
-    const next = formatDate(addDays(date, 1));
-    if (isDateWithinRange(next, session.startDate, session.endDate)) {
+    const next = getAdjacentWeekday(state.ui.selectedDate, session, 1);
+    if (next) {
       setSelectedDate(next);
+    }
+  });
+});
+
+document.querySelectorAll("[data-action='viewer-prev']").forEach((button) => {
+  button.addEventListener("click", () => {
+    const session = getViewerSession();
+    if (!session) return;
+    const prev = getAdjacentWeekday(state.ui.viewerDate, session, -1);
+    if (prev) {
+      setViewerDate(prev);
+    }
+  });
+});
+
+document.querySelectorAll("[data-action='viewer-next']").forEach((button) => {
+  button.addEventListener("click", () => {
+    const session = getViewerSession();
+    if (!session) return;
+    const next = getAdjacentWeekday(state.ui.viewerDate, session, 1);
+    if (next) {
+      setViewerDate(next);
     }
   });
 });
@@ -1527,10 +1780,12 @@ handleUrlParams();
 normalizeRunningTimers();
 normalizeExamData();
 ui.selectedDate.value = state.ui.selectedDate;
+ui.viewerDate.value = state.ui.viewerDate;
 ui.displayDate.value = state.ui.displayDate;
 setActiveView(state.ui.view || "admin");
 setAdminTab(state.ui.adminTab || "calendar");
 setCalendarView(state.ui.calendarView || "session");
+setViewerView(state.ui.viewerView || "session");
 renderAll();
 updateClock();
 setInterval(tick, 1000);
